@@ -1,0 +1,5 @@
+ARES Local Operations OS
+Version: 6.3.0 Systems v2
+Release date: 2026-08-11
+ARES HTTP bind: 127.0.0.1 only
+No outbound network calls of any kind, period

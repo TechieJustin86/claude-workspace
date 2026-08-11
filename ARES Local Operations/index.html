@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ARES // Local Operations OS</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="boot" class="boot-screen" aria-live="polite">
+    <div class="boot-mark" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+      <strong>ARES</strong>
+    </div>
+    <div class="boot-copy">
+      <p class="kicker">LOCAL OPERATIONS NODE</p>
+      <h1>WORKSTATION COMMAND LAYER</h1>
+      <p id="boot-line">Verifying loopback security boundary...</p>
+      <div class="boot-progress"><i id="boot-progress"></i></div>
+      <small>127.0.0.1 // REMOTE BIND DISABLED // LOCAL CONTROL ONLY</small>
+    </div>
+  </div>
+
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="noise" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main class="app-shell" id="app-shell">
+    <header class="topbar glass-panel">
+      <div class="brand-lockup">
+        <button class="brand-core" id="brand-core" title="Pulse interface" aria-label="Pulse interface">
+          <span class="core-orbit a"></span>
+          <span class="core-orbit b"></span>
+          <span class="core-dot"></span>
+        </button>
+        <div>
+          <div class="eyebrow">ARES // LOCAL OPERATIONS OS</div>
+          <div class="brand-title">WORKSTATION COMMAND DECK</div>
+        </div>
+      </div>
+      <div class="header-status">
+        <div class="status-chip safe"><i></i><span>LOOPBACK LOCKED</span></div>
+        <div class="clock-block">
+          <b id="clock">--:--:--</b>
+          <span id="date">---</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <nav class="rail glass-panel" aria-label="ARES modules">
+        <button class="nav-button active" data-view="overview" title="Overview"><span class="nav-icon">◉</span><span>Overview</span><kbd>1</kbd></button>
+        <button class="nav-button" data-view="systems" title="Systems"><span class="nav-icon">⌁</span><span>Systems</span><kbd>2</kbd></button>
+        <button class="nav-button" data-view="operations" title="Operations"><span class="nav-icon">⌘</span><span>Operations</span><kbd>3</kbd></button>
+        <button class="nav-button" data-view="projects" title="Projects"><span class="nav-icon">◇</span><span>Projects</span><kbd>4</kbd></button>
+        <button class="nav-button" data-view="briefing" title="Briefing"><span class="nav-icon">☷</span><span>Briefing</span><kbd>5</kbd></button>
+        <button class="nav-button" data-view="archive" title="Archive"><span class="nav-icon">◫</span><span>Archive</span><kbd>6</kbd></button>
+        <button class="nav-button" data-view="settings" title="Settings"><span class="nav-icon">⚙</span><span>Settings</span><kbd>7</kbd></button>
+        <div class="rail-spacer"></div>
+        <button class="nav-button compact" id="cinema-toggle" title="Cinema mode"><span class="nav-icon">▣</span><span>Cinema</span><kbd>H</kbd></button>
+        <button class="nav-button compact" id="fullscreen-toggle" title="Fullscreen"><span class="nav-icon">⛶</span><span>Full</span><kbd>F</kbd></button>
+      </nav>
+
+      <section class="view-host">
+        <section class="view active" data-view-panel="overview">
+          <div class="view-header">
+            <div><p class="kicker">OPERATIONS OVERVIEW</p><h2 id="overview-greeting">Good day, Operator.</h2></div>
+            <div class="view-actions"><button class="ghost-button" data-jump="briefing">Open briefing</button></div>
+          </div>
+
+          <div class="overview-grid">
+            <article class="hero-panel glass-panel">
+              <div class="panel-label"><span>WORKSTATION CORE</span><b id="host-name">LOCALHOST</b></div>
+              <div class="visualizer-stage" id="visualizer-stage">
+                <canvas id="core-canvas"></canvas>
+                <div class="visualizer-center">
+                  <span>READINESS</span>
+                  <strong id="readiness-score">--</strong>
+                  <small id="readiness-label">CALIBRATING</small>
+                </div>
+                <div class="orbit-readout top-left"><span>CPU</span><b id="hero-cpu">--%</b></div>
+                <div class="orbit-readout top-right"><span>MEM</span><b id="hero-memory">--%</b></div>
+                <div class="orbit-readout bottom-left"><span>DISK</span><b id="hero-disk">--%</b></div>
+                <div class="orbit-readout bottom-right"><span>NET</span><b id="hero-network">--</b></div>
+              </div>
+              <div class="hero-footer">
+                <span id="platform-label">Platform acquiring...</span>
+                <span id="uptime-label">Uptime --</span>
+                <span id="process-count-label">Processes --</span>
+              </div>
+            </article>
+
+            <article class="glass-panel metric-deck">
+              <div class="panel-label"><span>LIVE TELEMETRY</span><b>REAL</b></div>
+              <div class="metric-grid">
+                <div class="metric-card"><span>CPU LOAD</span><b id="metric-cpu">--%</b><div class="meter"><i id="meter-cpu"></i></div></div>
+                <div class="metric-card"><span>MEMORY</span><b id="metric-memory">--%</b><div class="meter"><i id="meter-memory"></i></div></div>
+                <div class="metric-card"><span>STORAGE</span><b id="metric-disk">--%</b><div class="meter"><i id="meter-disk"></i></div></div>
+                <div class="metric-card"><span>NETWORK</span><b id="metric-network">--</b><div class="spark" id="network-spark"></div></div>
+              </div>
+            </article>
+
+            <article class="glass-panel attention-panel">
+              <div class="panel-label"><span>ATTENTION QUEUE</span><b id="attention-count">0</b></div>
+              <div id="attention-list" class="attention-list skeleton-lines"></div>
+            </article>
+
+            <article class="glass-panel services-panel">
+              <div class="panel-label"><span>LOCAL SERVICES</span><b>LOOPBACK</b></div>
+              <div class="service-grid" id="service-grid">
+                <div class="service-card"><i></i><span>ARES NODE</span><b>CHECKING</b></div>
+                <div class="service-card"><i></i><span>LOCAL AI</span><b>CHECKING</b></div>
+                <div class="service-card"><i></i><span>GIT</span><b>CHECKING</b></div>
+                <div class="service-card"><i></i><span>DOCKER</span><b>CHECKING</b></div>
+              </div>
+            </article>
+
+            <article class="glass-panel quick-actions-panel">
+              <div class="panel-label"><span>QUICK OPERATIONS</span><b>ALLOWLISTED</b></div>
+              <div class="quick-actions" id="quick-actions"></div>
+            </article>
+
+            <article class="glass-panel downloads-panel">
+              <div class="panel-label"><span>RECENT DOWNLOADS</span><b id="download-count">0</b></div>
+              <div class="compact-list" id="overview-downloads"></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="view" data-view-panel="systems">
+          <div class="view-header">
+            <div><p class="kicker">SYSTEM COMMAND</p><h2>Know what the machine is doing.</h2></div>
+            <div class="view-actions"><button class="ghost-button" id="refresh-systems">Refresh telemetry</button></div>
+          </div>
+          <div class="systems-grid">
+            <article class="glass-panel system-summary-panel">
+              <div class="panel-label"><span>RESOURCE MATRIX</span><b id="systems-host">LOCALHOST</b></div>
+              <div class="radial-stats">
+                <div class="radial-stat" data-ring="cpu"><div><strong id="ring-cpu-value">--</strong><span>CPU</span></div></div>
+                <div class="radial-stat" data-ring="memory"><div><strong id="ring-memory-value">--</strong><span>MEM</span></div></div>
+                <div class="radial-stat" data-ring="disk"><div><strong id="ring-disk-value">--</strong><span>DISK</span></div></div>
+              </div>
+              <div class="detail-strip">
+                <span>CORES <b id="detail-cores">--</b></span>
+                <span>TEMP <b id="detail-temp">N/A</b></span>
+                <span>PYTHON <b id="detail-python">--</b></span>
+                <span>UPTIME <b id="detail-uptime">--</b></span>
+              </div>
+            </article>
+
+            <article class="glass-panel process-panel">
+              <div class="panel-label"><span>TOP PROCESSES BY MEMORY</span><b>READ ONLY</b></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>PROCESS</th><th>PID</th><th>MEMORY</th><th>CPU</th></tr></thead>
+                  <tbody id="process-table"><tr><td colspan="4">Acquiring process table...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="glass-panel history-panel">
+              <div class="panel-label">
+                <span>TELEMETRY HISTORY</span>
+                <div class="window-toggle" id="history-window-toggle">
+                  <button class="window-choice active" data-window="900">15M</button>
+                  <button class="window-choice" data-window="3600">1H</button>
+                  <button class="window-choice" data-window="0">ALL</button>
+                </div>
+              </div>
+              <div class="history-chart-wrap">
+                <canvas id="history-canvas"></canvas>
+                <div id="history-empty" class="history-empty hidden">Gathering telemetry history &mdash; check back in a minute or two.</div>
+              </div>
+              <div class="history-legend">
+                <span class="legend-cpu"><i></i>CPU</span>
+                <span class="legend-memory"><i></i>MEMORY</span>
+                <span class="legend-disk"><i></i>DISK</span>
+              </div>
+            </article>
+
+            <article class="glass-panel storage-panel">
+              <div class="panel-label"><span>STORAGE ANALYSIS</span><b>BOUNDED SCAN</b></div>
+              <div class="storage-scroll">
+                <div class="storage-drive">
+                  <div><span>PRIMARY VOLUME</span><b id="drive-usage">--</b></div>
+                  <div class="wide-meter"><i id="drive-meter"></i></div>
+                  <small id="drive-detail">Calculating...</small>
+                  <small id="drive-forecast" class="forecast-line">Forecast: gathering telemetry...</small>
+                </div>
+                <div id="folder-storage" class="folder-storage"></div>
+                <div class="storage-intel">
+                  <div class="intel-block">
+                    <div class="intel-label"><span>LARGEST ITEMS</span><b id="largest-items-count">0</b></div>
+                    <div id="largest-items-list" class="folder-storage"></div>
+                  </div>
+                  <div class="intel-block">
+                    <div class="intel-label"><span>STALE DOWNLOADS</span><b id="stale-downloads-count">0</b></div>
+                    <div id="stale-downloads-list" class="compact-list"></div>
+                  </div>
+                  <div class="intel-block">
+                    <div class="intel-label"><span>POSSIBLE DUPLICATES</span><b id="duplicates-count">0</b></div>
+                    <div id="duplicates-list" class="compact-list"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="glass-panel connections-panel">
+              <div class="panel-label"><span>ACTIVE LOCAL CONNECTIONS</span><b>NO SCANNING</b></div>
+              <div class="table-wrap compact-table">
+                <table>
+                  <thead><tr><th>STATE</th><th>LOCAL</th><th>REMOTE</th><th>PID</th></tr></thead>
+                  <tbody id="connections-table"><tr><td colspan="4">Reading this machine's connection table...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="view" data-view-panel="operations">
+          <div class="view-header">
+            <div><p class="kicker">LOCAL OPERATIONS</p><h2>Useful buttons. No chaos cannon.</h2></div>
+            <div class="security-note"><i></i><span>All write actions require a local session token.</span></div>
+          </div>
+          <div class="operations-grid">
+            <article class="glass-panel actions-catalog">
+              <div class="panel-label"><span>ALLOWLISTED ACTIONS</span><b id="action-count">0</b></div>
+              <div id="actions-grid" class="actions-grid"></div>
+            </article>
+            <article class="glass-panel action-log-panel">
+              <div class="panel-label"><span>RECENT OPERATIONS</span><b>LOCAL LOG</b></div>
+              <div id="action-log" class="timeline"></div>
+            </article>
+            <article class="glass-panel custom-action-panel">
+              <div class="panel-label"><span>CUSTOM AUTOMATIONS</span><b>CONFIG FILE</b></div>
+              <p>Custom actions are loaded only from <code>config/actions.json</code>. They start disabled and use direct executable arguments with <code>shell=false</code>.</p>
+              <button class="ghost-button" data-action-id="open_ares">Open ARES folder</button>
+            </article>
+          </div>
+        </section>
+
+        <section class="view" data-view-panel="projects">
+          <div class="view-header">
+            <div><p class="kicker">PROJECT COMMAND</p><h2>Your local work, with Git telemetry.</h2></div>
+            <div class="view-actions"><button class="primary-button" id="add-project-button">+ Register project</button></div>
+          </div>
+          <div id="projects-grid" class="projects-grid"></div>
+          <article class="glass-panel project-empty" id="project-empty">
+            <div class="empty-glyph">◇</div>
+            <h3>No projects registered yet.</h3>
+            <p>Add any existing local folder. If it is a Git repository, ARES will show branch state, modifications, ahead/behind counts, and recent commits without contacting a remote.</p>
+            <button class="primary-button" id="add-project-empty">Register your first project</button>
+          </article>
+        </section>
+
+        <section class="view" data-view-panel="briefing">
+          <div class="view-header">
+            <div><p class="kicker">LOCAL BRIEFING</p><h2>What needs attention right now?</h2></div>
+            <div class="view-actions"><button class="ghost-button" id="refresh-briefing">Regenerate briefing</button></div>
+          </div>
+          <div class="briefing-grid">
+            <article class="glass-panel briefing-attention">
+              <div class="panel-label"><span>PRIORITY SIGNALS</span><b>NOW</b></div>
+              <div id="briefing-attention-list" class="attention-list"></div>
+            </article>
+            <article class="glass-panel timer-panel">
+              <div class="panel-label"><span>LOCAL TIMERS</span><b>BROWSER ONLY</b></div>
+              <form id="timer-form" class="timer-form">
+                <input id="timer-label" maxlength="50" placeholder="Focus block" aria-label="Timer label">
+                <input id="timer-minutes" type="number" min="1" max="1440" value="25" aria-label="Timer minutes">
+                <button class="primary-button" type="submit">Start</button>
+              </form>
+              <div id="timer-list" class="timer-list"></div>
+            </article>
+            <article class="glass-panel calendar-panel">
+              <div class="panel-label"><span>CALENDAR IMPORT</span><b>LOCAL .ICS</b></div>
+              <p>Import an ICS file directly in your browser. The file is parsed locally and is not uploaded.</p>
+              <label class="file-button">Import .ICS<input id="ics-input" type="file" accept=".ics,text/calendar"></label>
+              <div id="calendar-events" class="compact-list"></div>
+            </article>
+            <article class="glass-panel briefing-downloads">
+              <div class="panel-label"><span>DOWNLOADS</span><b>RECENT</b></div>
+              <div id="briefing-download-list" class="compact-list"></div>
+            </article>
+            <article class="glass-panel briefing-projects">
+              <div class="panel-label"><span>PROJECT PULSE</span><b>GIT LOCAL</b></div>
+              <div id="briefing-project-list" class="compact-list"></div>
+            </article>
+            <article class="glass-panel external-note">
+              <div class="panel-label"><span>STRICT LOCAL PROFILE</span><b>ENFORCED</b></div>
+              <p>Weather, RSS, cloud calendars, remote monitoring, and LAN discovery are intentionally absent in this build. No background feature phones home.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="view" data-view-panel="archive">
+          <div class="view-header">
+            <div><p class="kicker">LOCAL ARCHIVE</p><h2>What ARES has done and observed.</h2></div>
+            <div class="view-actions"><button class="ghost-button" id="refresh-archive">Refresh</button><button class="danger-button" data-action-id="clear_archive">Clear archive</button></div>
+          </div>
+          <article class="glass-panel archive-panel">
+            <div class="panel-label"><span>EVENT STREAM</span><b>LOCAL JSONL</b></div>
+            <div id="archive-timeline" class="timeline archive-timeline"></div>
+          </article>
+        </section>
+
+        <section class="view" data-view-panel="settings">
+          <div class="view-header">
+            <div><p class="kicker">INTERFACE CONFIGURATION</p><h2>Make the cockpit yours.</h2></div>
+          </div>
+          <div class="settings-grid">
+            <article class="glass-panel setting-panel">
+              <div class="panel-label"><span>OPERATOR PROFILE</span><b>LOCAL STORAGE</b></div>
+              <label>Callsign<input id="callsign-input" maxlength="30" placeholder="OPERATOR"></label>
+              <button class="primary-button" id="save-settings">Save interface settings</button>
+            </article>
+            <article class="glass-panel setting-panel">
+              <div class="panel-label"><span>VISUAL SPECTRUM</span><b>THEME</b></div>
+              <div class="theme-choices">
+                <button data-theme="cyan" class="theme-choice active"><i></i>Cyan</button>
+                <button data-theme="amber" class="theme-choice amber"><i></i>Amber</button>
+                <button data-theme="violet" class="theme-choice violet"><i></i>Violet</button>
+                <button data-theme="crimson" class="theme-choice crimson"><i></i>Crimson</button>
+              </div>
+            </article>
+            <article class="glass-panel setting-panel">
+              <div class="panel-label"><span>MOTION & AUDIO</span><b>ACCESSIBILITY</b></div>
+              <label class="toggle row-toggle"><input id="reduced-motion" type="checkbox"><span></span>Reduce animation intensity</label>
+              <label class="toggle row-toggle"><input id="sound-enabled" type="checkbox"><span></span>Interface audio cues</label>
+            </article>
+            <article class="glass-panel security-panel">
+              <div class="panel-label"><span>SECURITY POSTURE</span><b>HARD CODED</b></div>
+              <ul>
+                <li><b>Bind</b><span>127.0.0.1 only</span></li>
+                <li><b>Remote mode</b><span>Not implemented</span></li>
+                <li><b>CORS</b><span>Not enabled</span></li>
+                <li><b>State changes</b><span>Session token required</span></li>
+                <li><b>Shell endpoint</b><span>Does not exist</span></li>
+              </ul>
+            </article>
+            <article class="glass-panel shortcuts-panel">
+              <div class="panel-label"><span>KEYBOARD</span><b>SHORTCUTS</b></div>
+              <div class="shortcut-grid">
+                <span><kbd>1-7</kbd> Switch modules</span>
+                <span><kbd>H</kbd> Cinema mode</span>
+                <span><kbd>F</kbd> Fullscreen</span>
+                <span><kbd>B</kbd> Replay boot</span>
+                <span><kbd>Esc</kbd> Close overlays</span>
+              </div>
+            </article>
+          </div>
+        </section>
+      </section>
+    </div>
+
+    <footer class="footerbar glass-panel">
+      <span>NODE <b id="footer-node">LOCALHOST</b></span>
+      <span class="footer-center" id="footer-message">INITIALIZING LOCAL OPERATIONS...</span>
+      <span>RENDER <b id="fps">60</b> FPS</span>
+    </footer>
+  </main>
+
+  <div class="toast-host" id="toast-host" aria-live="polite"></div>
+
+  <dialog id="project-dialog" class="ares-dialog">
+    <form method="dialog" id="project-form">
+      <div class="dialog-head"><div><p class="kicker">REGISTER LOCAL PROJECT</p><h3>Add project directory</h3></div><button type="button" value="cancel" class="icon-button" aria-label="Close">×</button></div>
+      <label>Project name <span>optional</span><input id="project-name" maxlength="80" placeholder="My Project"></label>
+      <label>Absolute local folder path <input id="project-path" required placeholder="C:\Users\you\Projects\example"></label>
+      <p class="dialog-note">ARES reads the folder locally. Git commands, when applicable, run only against the local working tree.</p>
+      <div class="dialog-actions"><button type="button" value="cancel" class="ghost-button">Cancel</button><button id="project-submit" type="submit" class="primary-button">Register project</button></div>
+    </form>
+  </dialog>
+
+  <script src="scripts/app.js"></script>
+</body>
+</html>

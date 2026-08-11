@@ -1,0 +1,11 @@
+# ARES local runtime state - generated on first run, not source
+/data/*.json
+/data/*.jsonl
+/backups/*.zip
+
+# Python artifacts
+__pycache__/
+*.pyc
+
+# MCP virtual environment (removed from the project, ignored in case it ever reappears locally)
+/scripts/.venv-mcp/
