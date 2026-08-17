@@ -183,3 +183,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .weather-outlook{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}.weather-day{border:1px solid rgba(105,244,255,.08);padding:8px;text-align:center}.weather-day span{display:block;font-size:7px;letter-spacing:.1em;color:var(--muted)}.weather-day b{display:block;font:400 11px Consolas,monospace;color:var(--accent);margin-top:5px}.weather-day small{display:block;font-size:7px;color:var(--faint);margin-top:3px}
 .weather-meta{display:flex;gap:12px;margin-top:10px;font-size:8px;color:var(--muted)}
 .feed-item-title{color:var(--text);text-decoration:none}.feed-item-title:hover{color:var(--accent)}.feed-source-tag{color:var(--faint);font:8px Consolas,monospace}
+.news-list{display:grid;gap:12px;overflow-y:auto;max-height:100%;padding-right:2px}
+.feed-group{border:1px solid rgba(105,244,255,.08);background:rgba(0,0,0,.1)}
+.feed-group-header{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid rgba(105,244,255,.08);color:var(--accent);font-size:9px;letter-spacing:.1em;text-transform:uppercase}
+.feed-group-header b{font:400 9px Consolas,monospace;color:var(--faint)}
+.feed-group-items{padding:2px 10px}.feed-group-items .compact-row:last-child{border-bottom:0}.feed-group-items .feature-note{margin:8px 0}

@@ -811,16 +811,21 @@ function renderNews(data) {
     list.innerHTML = `<p class="feature-note">No feeds added. Add one in Settings &mdash; ARES only contacts URLs you explicitly add.</p>`;
     return;
   }
-  const entries = [];
-  feeds.forEach((feed) => {
-    if (feed.error) { entries.push({ title: `${feed.label || feed.url} — ${feed.error}`, link: null, source: feed.label || feed.url }); return; }
-    (feed.items || []).forEach((item) => entries.push({ ...item, source: feed.label || feed.url }));
-  });
-  list.innerHTML = entries.slice(0, 40).map((item) => `
-    <div class="compact-row">
-      ${item.link ? `<a class="feed-item-title" href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>` : `<b>${escapeHtml(item.title)}</b>`}
-      <span class="feed-source-tag">${escapeHtml(item.source)}</span>
-    </div>`).join("") || `<p class="feature-note">No headlines returned yet.</p>`;
+  list.innerHTML = feeds.map((feed) => {
+    const name = feed.label || feed.url;
+    const items = Array.isArray(feed.items) ? feed.items : [];
+    const body = feed.error
+      ? `<p class="feature-note">Could not fetch: ${escapeHtml(feed.error)}</p>`
+      : (items.map((item) => `
+          <div class="compact-row">
+            ${item.link ? `<a class="feed-item-title" href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>` : `<b>${escapeHtml(item.title)}</b>`}
+          </div>`).join("") || `<p class="feature-note">No headlines returned yet.</p>`);
+    return `
+      <div class="feed-group">
+        <div class="feed-group-header"><span>${escapeHtml(name)}</span><b>${items.length}</b></div>
+        <div class="feed-group-items">${body}</div>
+      </div>`;
+  }).join("");
 }
 
 async function refreshNews() {

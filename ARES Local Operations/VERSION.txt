@@ -1,5 +1,5 @@
 ARES Local Operations OS
-Version: 6.6.0 Weather + News
+Version: 6.6.1
 Release date: 2026-08-11
 ARES HTTP bind: 127.0.0.1 only
 Outbound calls: none by default; weather/news feeds are opt-in, see docs/SECURITY.md

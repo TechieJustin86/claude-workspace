@@ -1,3 +1,7 @@
+# v6.6.1
+
+- News feeds on Briefing now render as separate boxes per feed (with each feed's own headline count) instead of one flattened, interleaved list.
+
 # v6.6.0 Weather + News
 
 - Added ARES's first two outbound-internet features, both opt-in and off by default: local weather (Open-Meteo, no API key, cached ~30 min) and RSS/Atom news feeds (up to 8, cached ~20 min). Nothing is fetched until you set a location or add a feed in Settings.

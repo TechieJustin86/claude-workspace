@@ -1609,7 +1609,7 @@ def service_status() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             docker = {"available": True, "running": False}
     return {
-        "ares": {"available": True, "version": "6.6.0"},
+        "ares": {"available": True, "version": "6.6.1"},
         "git": {"available": git_available()},
         "docker": docker,
         "local_only": True,
@@ -1698,7 +1698,7 @@ class AresHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         try:
             if path == "/api/session":
-                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.6.0"})
+                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.6.1"})
                 return
             if path == "/api/system":
                 self.send_json(SAMPLER.snapshot())
