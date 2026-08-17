@@ -89,6 +89,7 @@
                 <span id="platform-label">Platform acquiring...</span>
                 <span id="uptime-label">Uptime --</span>
                 <span id="process-count-label">Processes --</span>
+                <span id="overview-weather-label" class="hidden">Weather --</span>
               </div>
             </article>
 
@@ -324,9 +325,15 @@
               <div class="panel-label"><span>PROJECT PULSE</span><b>GIT LOCAL</b></div>
               <div id="briefing-project-list" class="compact-list"></div>
             </article>
-            <article class="glass-panel external-note">
-              <div class="panel-label"><span>STRICT LOCAL PROFILE</span><b>ENFORCED</b></div>
-              <p>Weather, RSS, cloud calendars, remote monitoring, and LAN discovery are intentionally absent in this build. No background feature phones home.</p>
+            <article class="glass-panel weather-panel">
+              <div class="panel-label"><span>LOCAL WEATHER</span><b id="weather-status-badge">OFF</b></div>
+              <div id="weather-body">
+                <p class="feature-note">Off by default. Set a location in Settings to enable &mdash; nothing is fetched until you do, then it refreshes on its own schedule from Open-Meteo only.</p>
+              </div>
+            </article>
+            <article class="glass-panel news-panel">
+              <div class="panel-label"><span>NEWS FEEDS</span><b id="news-status-badge">0 FEEDS</b></div>
+              <div id="news-list" class="compact-list"><p class="feature-note">No feeds added. Add one in Settings &mdash; ARES only contacts URLs you explicitly add.</p></div>
             </article>
           </div>
         </section>
@@ -366,6 +373,25 @@
               <label class="toggle row-toggle"><input id="reduced-motion" type="checkbox"><span></span>Reduce animation intensity</label>
               <label class="toggle row-toggle"><input id="sound-enabled" type="checkbox"><span></span>Interface audio cues</label>
             </article>
+            <article class="glass-panel setting-panel">
+              <div class="panel-label"><span>LOCAL WEATHER</span><b id="settings-weather-state">OFF</b></div>
+              <label>Location<input id="weather-location-input" placeholder="City, state or country" maxlength="80"></label>
+              <div class="settings-actions">
+                <button class="primary-button" id="weather-enable-button">Set &amp; enable</button>
+                <button class="ghost-button" id="weather-disable-button">Disable</button>
+              </div>
+              <p class="feature-note">Fetches current conditions from Open-Meteo (no API key, no account, no tracking) on a ~30 min cache. Nothing leaves the machine until you set a location here.</p>
+            </article>
+            <article class="glass-panel setting-panel">
+              <div class="panel-label"><span>NEWS FEEDS</span><b id="settings-feeds-count">0</b></div>
+              <div class="feed-add-row">
+                <input id="feed-url-input" placeholder="https://example.com/feed.xml" maxlength="300">
+                <input id="feed-label-input" placeholder="Label (optional)" maxlength="60">
+              </div>
+              <button class="primary-button" id="feed-add-button">Add feed</button>
+              <div id="settings-feeds-list" class="compact-list"></div>
+              <p class="feature-note">RSS/Atom only. ARES fetches only the URLs listed here, on a ~20 min cache, up to 8 feeds.</p>
+            </article>
             <article class="glass-panel security-panel">
               <div class="panel-label"><span>SECURITY POSTURE</span><b>HARD CODED</b></div>
               <ul>
@@ -374,6 +400,7 @@
                 <li><b>CORS</b><span>Not enabled</span></li>
                 <li><b>State changes</b><span>Session token required</span></li>
                 <li><b>Shell endpoint</b><span>Does not exist</span></li>
+                <li><b>Outbound calls</b><span>None unless you enable weather/feeds</span></li>
               </ul>
             </article>
             <article class="glass-panel shortcuts-panel">

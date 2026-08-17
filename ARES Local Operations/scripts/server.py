@@ -30,7 +30,10 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, urlparse
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, quote, urlparse
+from xml.etree import ElementTree
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT = SCRIPT_DIR.parent
@@ -65,6 +68,16 @@ TREEMAP_MAX_DIRECT_ENTRIES = 2000
 TREEMAP_CACHE_SECONDS = 30.0
 TREEMAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TREEMAP_CACHE_LOCK = threading.Lock()
+WEATHER_CACHE_SECONDS = 1800.0
+WEATHER_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+WEATHER_CACHE_LOCK = threading.Lock()
+FEEDS_CACHE_SECONDS = 1200.0
+FEEDS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+FEEDS_CACHE_LOCK = threading.Lock()
+FEEDS_MAX_COUNT = 8
+FEEDS_MAX_ITEMS_PER_FEED = 8
+OUTBOUND_TIMEOUT_SECONDS = 6
+OUTBOUND_USER_AGENT = "ARES-Local-Operations-OS/1.0 (local workstation dashboard; no telemetry)"
 
 for directory in (DATA_DIR, CONFIG_DIR, BACKUP_DIR):
     directory.mkdir(parents=True, exist_ok=True)
@@ -77,7 +90,12 @@ def atomic_write_json(path: Path, payload: Any) -> None:
 
 
 def load_state() -> dict[str, Any]:
-    default = {"projects": [], "profile": {"callsign": "OPERATOR"}}
+    default = {
+        "projects": [],
+        "profile": {"callsign": "OPERATOR"},
+        "weather": {"enabled": False, "location_name": None, "lat": None, "lon": None},
+        "feeds": [],
+    }
     with STATE_LOCK:
         if not STATE_FILE.exists():
             atomic_write_json(STATE_FILE, default)
@@ -88,6 +106,8 @@ def load_state() -> dict[str, Any]:
                 return default
             data.setdefault("projects", [])
             data.setdefault("profile", {"callsign": "OPERATOR"})
+            data.setdefault("weather", {"enabled": False, "location_name": None, "lat": None, "lon": None})
+            data.setdefault("feeds", [])
             return data
         except (OSError, json.JSONDecodeError):
             return default
@@ -954,6 +974,249 @@ def recent_downloads(limit: int = 12) -> list[dict[str, Any]]:
         return []
 
 
+# --- Weather and RSS are ARES's only outbound-internet features. Both are
+# opt-in (nothing fetches until the user sets a location / adds a feed),
+# cached rather than polled, and fail gracefully instead of fabricating data.
+
+WEATHER_CODES = {
+    0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast",
+    45: "Fog", 48: "Freezing fog",
+    51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+    56: "Freezing drizzle", 57: "Freezing drizzle",
+    61: "Light rain", 63: "Rain", 65: "Heavy rain",
+    66: "Freezing rain", 67: "Freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains",
+    80: "Light showers", 81: "Showers", 82: "Heavy showers",
+    85: "Snow showers", 86: "Heavy snow showers",
+    95: "Thunderstorm", 96: "Thunderstorm w/ hail", 99: "Severe thunderstorm",
+}
+
+
+def _outbound_get_json(url: str) -> Any:
+    request = urllib.request.Request(url, headers={"User-Agent": OUTBOUND_USER_AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=OUTBOUND_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def geocode_location(query: str) -> dict[str, Any]:
+    query = query.strip()
+    if not query:
+        raise ValueError("Enter a city or place name.")
+    url = f"https://geocoding-api.open-meteo.com/v1/search?name={quote(query)}&count=1&language=en&format=json"
+    try:
+        data = _outbound_get_json(url)
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Could not reach the geocoding service: {exc}") from exc
+    results = data.get("results") if isinstance(data, dict) else None
+    if not results:
+        raise ValueError(f"No location found for '{query}'.")
+    match = results[0]
+    label_parts = [match.get("name")]
+    if match.get("admin1"):
+        label_parts.append(match["admin1"])
+    if match.get("country"):
+        label_parts.append(match["country"])
+    return {
+        "location_name": ", ".join(part for part in label_parts if part),
+        "lat": match.get("latitude"),
+        "lon": match.get("longitude"),
+    }
+
+
+def set_weather_settings(enabled: bool, query: str | None) -> dict[str, Any]:
+    state = load_state()
+    weather_settings = dict(state.get("weather") or {})
+    if enabled and query:
+        weather_settings.update(geocode_location(query))
+        weather_settings["enabled"] = True
+    elif enabled:
+        if weather_settings.get("lat") is None:
+            raise ValueError("Set a location before enabling weather.")
+        weather_settings["enabled"] = True
+    else:
+        weather_settings["enabled"] = False
+    state["weather"] = weather_settings
+    save_state(state)
+    with WEATHER_CACHE_LOCK:
+        WEATHER_CACHE.clear()
+    log_event("settings", "Weather settings updated", {"enabled": weather_settings["enabled"], "location": weather_settings.get("location_name")})
+    return weather_settings
+
+
+def _weather_snapshot_uncached(lat: float, lon: float, location_name: str | None) -> dict[str, Any]:
+    url = (
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={lat}&longitude={lon}"
+        "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m"
+        "&daily=temperature_2m_max,temperature_2m_min,weather_code"
+        "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=4"
+    )
+    try:
+        data = _outbound_get_json(url)
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        return {"enabled": True, "configured": True, "available": False, "error": str(exc), "location_name": location_name}
+    current = data.get("current", {}) if isinstance(data, dict) else {}
+    daily = data.get("daily", {}) if isinstance(data, dict) else {}
+    dates = daily.get("time", [])
+    highs = daily.get("temperature_2m_max", [])
+    lows = daily.get("temperature_2m_min", [])
+    codes = daily.get("weather_code", [])
+    days = [
+        {
+            "date": date,
+            "high": highs[index] if index < len(highs) else None,
+            "low": lows[index] if index < len(lows) else None,
+            "condition": WEATHER_CODES.get(codes[index] if index < len(codes) else -1, "Unknown"),
+        }
+        for index, date in enumerate(dates)
+    ]
+    return {
+        "enabled": True,
+        "configured": True,
+        "available": True,
+        "location_name": location_name,
+        "temperature_f": current.get("temperature_2m"),
+        "condition": WEATHER_CODES.get(current.get("weather_code"), "Unknown"),
+        "humidity_percent": current.get("relative_humidity_2m"),
+        "wind_mph": current.get("wind_speed_10m"),
+        "daily": days,
+        "fetched_at": time.time(),
+    }
+
+
+def weather_snapshot() -> dict[str, Any]:
+    state = load_state()
+    weather_settings = state.get("weather") or {}
+    if not weather_settings.get("enabled") or weather_settings.get("lat") is None or weather_settings.get("lon") is None:
+        return {"enabled": bool(weather_settings.get("enabled")), "configured": weather_settings.get("lat") is not None}
+    lat, lon = weather_settings["lat"], weather_settings["lon"]
+    key = f"{lat:.3f},{lon:.3f}"
+    now = time.monotonic()
+    with WEATHER_CACHE_LOCK:
+        cached = WEATHER_CACHE.get(key)
+    if cached is not None and now - cached[0] < WEATHER_CACHE_SECONDS:
+        return cached[1]
+    result = _weather_snapshot_uncached(lat, lon, weather_settings.get("location_name"))
+    with WEATHER_CACHE_LOCK:
+        WEATHER_CACHE[key] = (now, result)
+    return result
+
+
+def _find_first(parent: ElementTree.Element, *paths: str) -> ElementTree.Element | None:
+    for path in paths:
+        found = parent.find(path)
+        if found is not None:
+            return found
+    return None
+
+
+def _parse_feed_xml(raw: bytes, feed_url: str, label: str | None) -> dict[str, Any]:
+    root = ElementTree.fromstring(raw)
+    items: list[dict[str, Any]] = []
+    channel = root.find("channel")
+    if channel is not None:
+        title_el = channel.find("title")
+        source_title = title_el.text.strip() if title_el is not None and title_el.text else None
+        for item in channel.findall("item")[:FEEDS_MAX_ITEMS_PER_FEED]:
+            title_el = item.find("title")
+            link_el = item.find("link")
+            date_el = item.find("pubDate")
+            items.append({
+                "title": title_el.text.strip() if title_el is not None and title_el.text else "(untitled)",
+                "link": link_el.text.strip() if link_el is not None and link_el.text else None,
+                "date": date_el.text.strip() if date_el is not None and date_el.text else None,
+            })
+    else:
+        ns = {"atom": "http://www.w3.org/2005/Atom"}
+        title_el = _find_first(root, "atom:title", "title")
+        source_title = title_el.text.strip() if title_el is not None and title_el.text else None
+        entries = root.findall("atom:entry", ns) or root.findall("entry")
+        for entry in entries[:FEEDS_MAX_ITEMS_PER_FEED]:
+            title_el = _find_first(entry, "atom:title", "title")
+            link_el = _find_first(entry, "atom:link", "link")
+            date_el = _find_first(entry, "atom:updated", "atom:published", "updated", "published")
+            if link_el is not None:
+                link_value = link_el.get("href") or (link_el.text.strip() if link_el.text else None)
+            else:
+                link_value = None
+            items.append({
+                "title": title_el.text.strip() if title_el is not None and title_el.text else "(untitled)",
+                "link": link_value,
+                "date": date_el.text.strip() if date_el is not None and date_el.text else None,
+            })
+    return {"url": feed_url, "label": label or source_title or feed_url, "items": items, "error": None}
+
+
+def _fetch_feed_uncached(url: str, label: str | None) -> dict[str, Any]:
+    try:
+        request = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": OUTBOUND_USER_AGENT,
+                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=OUTBOUND_TIMEOUT_SECONDS) as response:
+            raw = response.read()
+        return _parse_feed_xml(raw, url, label)
+    except (urllib.error.URLError, OSError, ElementTree.ParseError) as exc:
+        return {"url": url, "label": label or url, "items": [], "error": str(exc)}
+
+
+def fetch_feed(url: str, label: str | None) -> dict[str, Any]:
+    now = time.monotonic()
+    with FEEDS_CACHE_LOCK:
+        cached = FEEDS_CACHE.get(url)
+    if cached is not None and now - cached[0] < FEEDS_CACHE_SECONDS:
+        return cached[1]
+    result = _fetch_feed_uncached(url, label)
+    with FEEDS_CACHE_LOCK:
+        FEEDS_CACHE[url] = (now, result)
+    return result
+
+
+def feeds_snapshot() -> dict[str, Any]:
+    state = load_state()
+    feeds = state.get("feeds") or []
+    results = []
+    for feed in feeds:
+        if not isinstance(feed, dict) or not feed.get("url"):
+            continue
+        fetched = fetch_feed(str(feed["url"]), feed.get("label"))
+        fetched["id"] = feed.get("id")
+        results.append(fetched)
+    return {"feeds": results}
+
+
+def add_feed(url: str, label: str | None) -> dict[str, Any]:
+    url = url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("Feed URL must start with http:// or https://.")
+    state = load_state()
+    feeds = state.setdefault("feeds", [])
+    if len(feeds) >= FEEDS_MAX_COUNT:
+        raise ValueError(f"Maximum of {FEEDS_MAX_COUNT} feeds. Remove one first.")
+    if any(str(item.get("url")) == url for item in feeds if isinstance(item, dict)):
+        raise ValueError("That feed is already added.")
+    feed = {"id": secrets.token_hex(6), "url": url, "label": (label or "").strip()[:80] or None}
+    feeds.append(feed)
+    save_state(state)
+    log_event("settings", f"Added feed: {feed['label'] or url}", {"url": url})
+    return feed
+
+
+def remove_feed(feed_id: str) -> bool:
+    state = load_state()
+    feeds = state.setdefault("feeds", [])
+    before = len(feeds)
+    state["feeds"] = [item for item in feeds if str(item.get("id")) != feed_id]
+    if len(state["feeds"]) == before:
+        return False
+    save_state(state)
+    log_event("settings", "Removed feed", {"id": feed_id})
+    return True
+
+
 def git_available() -> bool:
     return shutil.which("git") is not None
 
@@ -1346,7 +1609,7 @@ def service_status() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             docker = {"available": True, "running": False}
     return {
-        "ares": {"available": True, "version": "6.5.0"},
+        "ares": {"available": True, "version": "6.6.0"},
         "git": {"available": git_available()},
         "docker": docker,
         "local_only": True,
@@ -1395,7 +1658,7 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
 
 
 class AresHandler(SimpleHTTPRequestHandler):
-    server_version = "ARES-LOCAL/6.5"
+    server_version = "ARES-LOCAL/6.6"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -1435,7 +1698,7 @@ class AresHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         try:
             if path == "/api/session":
-                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.5.0"})
+                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.6.0"})
                 return
             if path == "/api/system":
                 self.send_json(SAMPLER.snapshot())
@@ -1468,6 +1731,12 @@ class AresHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/downloads":
                 self.send_json({"downloads": recent_downloads()})
+                return
+            if path == "/api/weather":
+                self.send_json(weather_snapshot())
+                return
+            if path == "/api/feeds":
+                self.send_json(feeds_snapshot())
                 return
             if path == "/api/projects":
                 self.send_json({"projects": project_list()})
@@ -1532,6 +1801,18 @@ class AresHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/project/terminal":
                 self.send_json(open_project_terminal(str(payload.get("id", ""))))
+                return
+            if path == "/api/settings/weather":
+                self.send_json(set_weather_settings(bool(payload.get("enabled")), payload.get("query")))
+                return
+            if path == "/api/feeds/add":
+                self.send_json(add_feed(str(payload.get("url", "")), payload.get("label")), HTTPStatus.CREATED)
+                return
+            if path == "/api/feeds/remove":
+                if not remove_feed(str(payload.get("id", ""))):
+                    self.send_json({"error": "Unknown feed."}, HTTPStatus.NOT_FOUND)
+                else:
+                    self.send_json({"ok": True})
                 return
             self.send_json({"error": "Unknown endpoint."}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:

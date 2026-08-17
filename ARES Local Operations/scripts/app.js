@@ -754,6 +754,127 @@ function renderBriefingProjects(projects) {
   }).join("") || `<div class="compact-row"><b>No projects registered</b><span>--</span></div>`;
 }
 
+function weatherStatusText(data) {
+  if (!data || !data.enabled) return "OFF";
+  if (!data.configured) return "NO LOCATION";
+  if (data.available === false) return "UNAVAILABLE";
+  return "LIVE";
+}
+
+function renderWeather(data) {
+  app.weather = data;
+  const badge = $("#weather-status-badge");
+  const body = $("#weather-body");
+  const overviewLabel = $("#overview-weather-label");
+  if (badge) badge.textContent = weatherStatusText(data);
+
+  if (!data || !data.enabled) {
+    if (body) body.innerHTML = `<p class="feature-note">Off by default. Set a location in Settings to enable &mdash; nothing is fetched until you do, then it refreshes on its own schedule from Open-Meteo only.</p>`;
+    overviewLabel?.classList.add("hidden");
+    return;
+  }
+  if (!data.configured) {
+    if (body) body.innerHTML = `<p class="feature-note">Enabled, but no location set yet. Add one in Settings.</p>`;
+    overviewLabel?.classList.add("hidden");
+    return;
+  }
+  if (data.available === false) {
+    if (body) body.innerHTML = `<p class="feature-note">Could not reach Open-Meteo: ${escapeHtml(data.error || "unknown error")}. Will retry automatically.</p>`;
+    overviewLabel?.classList.add("hidden");
+    return;
+  }
+  const days = Array.isArray(data.daily) ? data.daily : [];
+  if (body) body.innerHTML = `
+    <div class="weather-now"><b>${Math.round(data.temperature_f)}&deg;F</b><span>${escapeHtml(data.condition || "--")}</span></div>
+    <div class="weather-location">${escapeHtml(data.location_name || "")}</div>
+    <div class="weather-meta"><span>Humidity ${data.humidity_percent ?? "--"}%</span><span>Wind ${data.wind_mph ?? "--"} mph</span></div>
+    <div class="weather-outlook">${days.map((day) => `
+      <div class="weather-day"><span>${new Date(`${day.date}T00:00:00`).toLocaleDateString([], { weekday: "short" })}</span><b>${Math.round(day.high)}&deg;</b><small>${Math.round(day.low)}&deg; &middot; ${escapeHtml(day.condition || "")}</small></div>`).join("")}</div>`;
+  if (overviewLabel) {
+    overviewLabel.textContent = `Weather ${Math.round(data.temperature_f)}°F ${data.condition || ""}`;
+    overviewLabel.classList.remove("hidden");
+  }
+}
+
+async function refreshWeather() {
+  try { renderWeather(await apiGet("/api/weather")); }
+  catch (_) { renderWeather({ enabled: false }); }
+}
+
+function renderNews(data) {
+  const feeds = Array.isArray(data?.feeds) ? data.feeds : [];
+  const badge = $("#news-status-badge");
+  if (badge) badge.textContent = `${feeds.length} FEED${feeds.length === 1 ? "" : "S"}`;
+  const list = $("#news-list");
+  if (!list) return;
+  if (!feeds.length) {
+    list.innerHTML = `<p class="feature-note">No feeds added. Add one in Settings &mdash; ARES only contacts URLs you explicitly add.</p>`;
+    return;
+  }
+  const entries = [];
+  feeds.forEach((feed) => {
+    if (feed.error) { entries.push({ title: `${feed.label || feed.url} — ${feed.error}`, link: null, source: feed.label || feed.url }); return; }
+    (feed.items || []).forEach((item) => entries.push({ ...item, source: feed.label || feed.url }));
+  });
+  list.innerHTML = entries.slice(0, 40).map((item) => `
+    <div class="compact-row">
+      ${item.link ? `<a class="feed-item-title" href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>` : `<b>${escapeHtml(item.title)}</b>`}
+      <span class="feed-source-tag">${escapeHtml(item.source)}</span>
+    </div>`).join("") || `<p class="feature-note">No headlines returned yet.</p>`;
+}
+
+async function refreshNews() {
+  try { renderNews(await apiGet("/api/feeds")); }
+  catch (_) { renderNews({ feeds: [] }); }
+}
+
+async function refreshWeatherSettingsUI() {
+  try {
+    const data = await apiGet("/api/weather");
+    $("#settings-weather-state").textContent = data.enabled ? "ON" : "OFF";
+    if (data.location_name) $("#weather-location-input").value = data.location_name;
+  } catch (_) {}
+}
+
+async function refreshFeedsSettingsUI() {
+  try {
+    const data = await apiGet("/api/feeds");
+    const feeds = Array.isArray(data.feeds) ? data.feeds : [];
+    $("#settings-feeds-count").textContent = String(feeds.length);
+    $("#settings-feeds-list").innerHTML = feeds.map((feed) => `
+      <div class="compact-row"><b>${escapeHtml(feed.label || feed.url)}</b><span><button class="ghost-button" data-feed-remove="${escapeHtml(feed.id)}">Remove</button></span></div>`).join("")
+      || `<p class="feature-note">No feeds yet.</p>`;
+  } catch (_) {}
+}
+
+async function setWeather(enabled, query) {
+  try {
+    await apiPost("/api/settings/weather", { enabled, query: query || null });
+    toast(enabled ? "Weather enabled" : "Weather disabled", enabled ? "Fetching current conditions." : "No longer fetching anything.", "success");
+    await Promise.all([refreshWeather(), refreshWeatherSettingsUI()]);
+  } catch (error) { toast("Weather settings failed", error.message, "error", 6000); }
+}
+
+async function addFeed() {
+  const url = $("#feed-url-input").value.trim();
+  const label = $("#feed-label-input").value.trim();
+  if (!url) { toast("Feed URL required", "Paste an RSS or Atom feed URL.", "error"); return; }
+  try {
+    await apiPost("/api/feeds/add", { url, label: label || null });
+    $("#feed-url-input").value = ""; $("#feed-label-input").value = "";
+    toast("Feed added", label || url, "success");
+    await Promise.all([refreshNews(), refreshFeedsSettingsUI()]);
+  } catch (error) { toast("Could not add feed", error.message, "error", 6000); }
+}
+
+async function removeFeed(id) {
+  try {
+    await apiPost("/api/feeds/remove", { id });
+    toast("Feed removed", "", "success");
+    await Promise.all([refreshNews(), refreshFeedsSettingsUI()]);
+  } catch (error) { toast("Remove failed", error.message, "error"); }
+}
+
 async function refreshBriefing() {
   try {
     const data = await apiGet("/api/briefing");
@@ -767,6 +888,8 @@ async function refreshBriefing() {
     renderTimeline(data.events || [], "#action-log");
     if (data.storage) renderStorage(data.storage);
   } catch (error) { toast("Briefing unavailable", error.message, "error"); }
+  refreshWeather();
+  refreshNews();
 }
 
 function renderTimers() {
@@ -866,6 +989,7 @@ function switchView(name) {
   if (name === "projects") refreshProjects();
   if (name === "briefing") refreshBriefing();
   if (name === "archive") refreshArchive();
+  if (name === "settings") { refreshWeatherSettingsUI(); refreshFeedsSettingsUI(); }
 }
 
 function toggleFullscreen() {
@@ -929,6 +1053,8 @@ function bindEvents() {
     if (projectTerminal) openProjectTerminal(projectTerminal.dataset.projectTerminal);
     const projectPin = event.target.closest("[data-project-pin]");
     if (projectPin) { togglePinnedProject(projectPin.dataset.projectPin); renderProjectsFiltered(); }
+    const feedRemove = event.target.closest("[data-feed-remove]");
+    if (feedRemove) removeFeed(feedRemove.dataset.feedRemove);
     const timerRemove = event.target.closest("[data-timer-remove]");
     if (timerRemove) {
       app.timers = app.timers.filter((timer) => timer.id !== timerRemove.dataset.timerRemove);
@@ -985,6 +1111,9 @@ function bindEvents() {
   $("#project-search").addEventListener("input", renderProjectsFiltered);
   $("#project-sort").addEventListener("change", renderProjectsFiltered);
   bindProjectDialog();
+  $("#weather-enable-button").addEventListener("click", () => setWeather(true, $("#weather-location-input").value.trim()));
+  $("#weather-disable-button").addEventListener("click", () => setWeather(false, null));
+  $("#feed-add-button").addEventListener("click", addFeed);
   $("#timer-form").addEventListener("submit", startTimer);
   $("#ics-input").addEventListener("change", (event) => event.target.files?.[0] && importIcs(event.target.files[0]));
   $("#save-settings").addEventListener("click", () => {

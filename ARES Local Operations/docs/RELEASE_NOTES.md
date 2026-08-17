@@ -1,3 +1,9 @@
+# v6.6.0 Weather + News
+
+- Added ARES's first two outbound-internet features, both opt-in and off by default: local weather (Open-Meteo, no API key, cached ~30 min) and RSS/Atom news feeds (up to 8, cached ~20 min). Nothing is fetched until you set a location or add a feed in Settings.
+- New Briefing panels for current conditions + a 4-day outlook, and a headline list linking out to the source; a compact temperature readout appears on Overview once weather is on.
+- Updated `docs/SECURITY.md`, `README.md`, and the in-app Security Posture panel to accurately describe the new opt-in outbound calls — every other part of ARES remains fully local.
+
 # v6.5.0 Project Command v2
 
 - Each project card now shows a "needs attention" chip driven by a real heuristic (uncommitted changes, unpushed/behind commits, staleness), replacing the single lump "MODIFIED" count with a proper staged/unstaged/untracked split and a human "last commit Nd ago."

@@ -1,6 +1,6 @@
-# ARES Local Operations OS v6.5
+# ARES Local Operations OS v6.6
 
-Windows-focused clean package. ARES stays bound to `127.0.0.1` — local-only, no exceptions.
+Windows-focused clean package. ARES stays bound to `127.0.0.1` — the backend never accepts remote connections. Weather and news feeds are the only optional, opt-in outbound calls; see `docs/SECURITY.md`.
 
 ## Start
 Double-click `START_ARES.bat` in the root folder.
