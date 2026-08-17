@@ -1,3 +1,9 @@
+# v6.4.0 Disk Map
+
+- Added a WinDirStat-style Disk Map view: pick any local folder (quick-picks for Desktop/Documents/Downloads/ARES, or type an absolute path) and see a true squarified treemap of its contents.
+- Click any folder tile to drill down into it; breadcrumb and "up one level" navigate back out. Scanning is entirely on-demand — nothing scans until you ask it to.
+- Scanning is lazy and bounded per level: each folder's size is computed independently and capped, so pointing it at an entire drive root stays responsive instead of blocking on a full recursive listing.
+
 # v6.3.0 Systems v2
 
 - Added local telemetry history: a background sampler records CPU/memory/disk/network every 30s to `data/telemetry.jsonl` (bounded to ~24h), with a new 15-minute/1-hour/all-time graph on the Systems page.

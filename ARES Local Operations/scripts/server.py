@@ -59,6 +59,12 @@ STORAGE_DEEP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 STORAGE_DEEP_CACHE_LOCK = threading.Lock()
 STALE_DOWNLOAD_DAYS = 30
 DEEP_SCAN_MAX_FILES = 8000
+TREEMAP_CHILD_SCAN_MAX_FILES = 6000
+TREEMAP_MAX_CHILDREN = 60
+TREEMAP_MAX_DIRECT_ENTRIES = 2000
+TREEMAP_CACHE_SECONDS = 30.0
+TREEMAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+TREEMAP_CACHE_LOCK = threading.Lock()
 
 for directory in (DATA_DIR, CONFIG_DIR, BACKUP_DIR):
     directory.mkdir(parents=True, exist_ok=True)
@@ -737,6 +743,75 @@ def bounded_folder_size(path: Path, max_files: int = 8000) -> tuple[int, int, bo
     return total, count, truncated
 
 
+def treemap_level(path_text: str) -> dict[str, Any]:
+    path = Path(path_text).expanduser()
+    try:
+        path = path.resolve()
+    except OSError as exc:
+        raise ValueError(f"That path could not be resolved: {exc}") from exc
+    if not path.exists() or not path.is_dir():
+        raise ValueError("Path must be an existing local directory.")
+
+    key = os.path.normcase(str(path))
+    now = time.monotonic()
+    with TREEMAP_CACHE_LOCK:
+        cached = TREEMAP_CACHE.get(key)
+    if cached is not None and now - cached[0] < TREEMAP_CACHE_SECONDS:
+        return cached[1]
+
+    result = _treemap_level_uncached(path)
+    with TREEMAP_CACHE_LOCK:
+        TREEMAP_CACHE[key] = (now, result)
+    return result
+
+
+def _treemap_level_uncached(path: Path) -> dict[str, Any]:
+    try:
+        entries = list(os.scandir(path))
+    except OSError as exc:
+        raise ValueError(f"Could not read that folder: {exc}") from exc
+
+    children: list[dict[str, Any]] = []
+    truncated = False
+    for entry in entries[:TREEMAP_MAX_DIRECT_ENTRIES]:
+        try:
+            if entry.is_symlink():
+                continue
+            if entry.is_dir():
+                size, count, sampled = bounded_folder_size(Path(entry.path), max_files=TREEMAP_CHILD_SCAN_MAX_FILES)
+                children.append({
+                    "name": entry.name, "path": entry.path, "bytes": size,
+                    "kind": "folder", "files": count, "sampled": sampled,
+                })
+                truncated = truncated or sampled
+            elif entry.is_file():
+                stat = entry.stat()
+                children.append({"name": entry.name, "path": entry.path, "bytes": stat.st_size, "kind": "file"})
+        except OSError:
+            continue
+    if len(entries) > TREEMAP_MAX_DIRECT_ENTRIES:
+        truncated = True
+
+    children.sort(key=lambda item: item["bytes"], reverse=True)
+    visible = children[:TREEMAP_MAX_CHILDREN]
+    remainder = children[TREEMAP_MAX_CHILDREN:]
+    if remainder:
+        visible.append({
+            "name": f"{len(remainder)} more item(s)", "path": None,
+            "bytes": sum(item["bytes"] for item in remainder), "kind": "other",
+        })
+
+    drive = shutil.disk_usage(path)
+    return {
+        "path": str(path),
+        "parent": str(path.parent) if path.parent != path else None,
+        "children": visible,
+        "total_bytes": sum(item["bytes"] for item in children),
+        "truncated": truncated,
+        "drive_total": drive.total,
+    }
+
+
 def storage_summary() -> dict[str, Any]:
     folders = []
     for name, path in user_folders().items():
@@ -759,6 +834,7 @@ def storage_summary() -> dict[str, Any]:
             "percent": round(drive.used / drive.total * 100, 2) if drive.total else 0,
         },
         "folders": folders,
+        "known_paths": {name: str(path) for name, path in user_folders().items()} | {"ARES": str(ROOT)},
     }
 
 
@@ -1196,7 +1272,7 @@ def service_status() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             docker = {"available": True, "running": False}
     return {
-        "ares": {"available": True, "version": "6.3.0"},
+        "ares": {"available": True, "version": "6.4.0"},
         "git": {"available": git_available()},
         "docker": docker,
         "local_only": True,
@@ -1245,7 +1321,7 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
 
 
 class AresHandler(SimpleHTTPRequestHandler):
-    server_version = "ARES-LOCAL/6.3"
+    server_version = "ARES-LOCAL/6.4"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -1285,7 +1361,7 @@ class AresHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         try:
             if path == "/api/session":
-                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.3.0"})
+                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.4.0"})
                 return
             if path == "/api/system":
                 self.send_json(SAMPLER.snapshot())
@@ -1301,6 +1377,10 @@ class AresHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/storage/deep":
                 self.send_json(storage_deep_scan())
+                return
+            if path == "/api/treemap":
+                target = query.get("path", [str(ROOT)])[0]
+                self.send_json(treemap_level(target))
                 return
             if path == "/api/telemetry":
                 try:

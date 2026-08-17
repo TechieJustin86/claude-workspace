@@ -1,4 +1,4 @@
-# ARES Local Operations OS v6.3
+# ARES Local Operations OS v6.4
 
 Windows-focused clean package. ARES stays bound to `127.0.0.1` — local-only, no exceptions.
 

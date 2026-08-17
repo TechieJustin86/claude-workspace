@@ -18,6 +18,9 @@ const app = {
   networkHistory: Array.from({ length: 22 }, () => 0),
   historyWindow: 900,
   historySamples: [],
+  diskmapPath: null,
+  diskmapKnownPaths: null,
+  diskmapBusy: false,
   settings: {
     callsign: "OPERATOR",
     theme: "cyan",
@@ -464,6 +467,126 @@ async function refreshSystemDetails() {
   } finally { app.detailBusy = false; }
 }
 
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((sum, item) => sum + item.bytes, 0);
+  if (total <= 0 || !items.length || w <= 0 || h <= 0) return [];
+  const scale = (w * h) / total;
+  const scaled = items.map((item) => ({ item, area: Math.max(item.bytes * scale, 0.01) }));
+
+  const worstRatio = (row, length) => {
+    const sum = row.reduce((s, r) => s + r.area, 0);
+    if (sum <= 0 || length <= 0) return Infinity;
+    const rowMax = Math.max(...row.map((r) => r.area));
+    const rowMin = Math.min(...row.map((r) => r.area));
+    return Math.max((length * length * rowMax) / (sum * sum), (sum * sum) / (length * length * rowMin));
+  };
+
+  const rects = [];
+  let remaining = scaled.slice();
+  let rx = x, ry = y, rw = w, rh = h;
+
+  while (remaining.length) {
+    const length = Math.min(rw, rh);
+    let row = [remaining[0]];
+    let i = 1;
+    while (i < remaining.length) {
+      const candidate = row.concat(remaining[i]);
+      if (worstRatio(candidate, length) <= worstRatio(row, length)) { row = candidate; i++; }
+      else break;
+    }
+    const rowSum = row.reduce((s, r) => s + r.area, 0);
+    const rowThickness = rw <= rh ? (rh > 0 ? rowSum / rw : 0) : (rw > 0 ? rowSum / rh : 0);
+    let offset = 0;
+    for (const entry of row) {
+      const entryLength = rowThickness > 0 ? entry.area / rowThickness : 0;
+      if (rw <= rh) rects.push({ x: rx + offset, y: ry, w: entryLength, h: rowThickness, item: entry.item });
+      else rects.push({ x: rx, y: ry + offset, w: rowThickness, h: entryLength, item: entry.item });
+      offset += entryLength;
+    }
+    if (rw <= rh) { ry += rowThickness; rh -= rowThickness; }
+    else { rx += rowThickness; rw -= rowThickness; }
+    remaining = remaining.slice(row.length);
+  }
+  return rects;
+}
+
+function diskmapCellClass(item) {
+  if (item.kind === "other") return "is-other";
+  return item.kind === "folder" ? "is-folder" : "is-file";
+}
+
+function renderDiskmapCells() {
+  const host = $("#diskmap-cells");
+  const stage = $("#diskmap-stage");
+  const data = app.diskmapData;
+  const empty = $("#diskmap-empty");
+  if (!data) return;
+  const items = (Array.isArray(data.children) ? data.children : []).filter((item) => Number(item.bytes) > 0);
+  if (!items.length) {
+    host.innerHTML = "";
+    empty.textContent = "This folder has no scannable content.";
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+  const rect = stage.getBoundingClientRect();
+  const placed = squarify(items, 0, 0, rect.width, rect.height);
+  host.innerHTML = placed.filter((cell) => cell.w >= 1 && cell.h >= 1).map(({ x, y, w, h, item }) => {
+    const showText = w > 48 && h > 24;
+    return `<div class="diskmap-cell ${diskmapCellClass(item)}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"
+      data-diskmap-cell data-path="${item.path ? escapeHtml(item.path) : ""}" data-kind="${item.kind}"
+      data-name="${escapeHtml(item.name)}" data-bytes="${item.bytes}">
+      ${showText ? `<span>${escapeHtml(item.name)}</span><small>${formatBytes(item.bytes)}</small>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function renderDiskmapBreadcrumb() {
+  const data = app.diskmapData;
+  const host = $("#diskmap-breadcrumb");
+  if (!data) { host.innerHTML = ""; return; }
+  const parts = data.path.split(/[\\/]/).filter(Boolean);
+  let acc = "";
+  const segments = parts.map((part, index) => {
+    acc = index === 0 && /^[A-Za-z]:$/.test(part) ? `${part}\\` : (acc.endsWith("\\") ? acc + part : `${acc}\\${part}`);
+    return { label: part, path: acc };
+  });
+  host.innerHTML = segments.map((seg, index) => `${index > 0 ? '<span class="sep">/</span>' : ""}<button data-diskmap-path="${escapeHtml(seg.path)}">${escapeHtml(seg.label)}</button>`).join("");
+}
+
+async function diskmapLoad(rawPath) {
+  const targetPath = (rawPath || "").trim();
+  if (!targetPath || app.diskmapBusy) return;
+  app.diskmapBusy = true;
+  $("#diskmap-loading").classList.remove("hidden");
+  $("#diskmap-empty").classList.add("hidden");
+  try {
+    const data = await apiGet(`/api/treemap?path=${encodeURIComponent(targetPath)}`);
+    app.diskmapPath = data.path;
+    app.diskmapData = data;
+    $("#diskmap-path-input").value = data.path;
+    $("#diskmap-up").disabled = !data.parent;
+    renderDiskmapBreadcrumb();
+    renderDiskmapCells();
+    if (data.truncated) toast("Large folder", "This scan hit a bound and only shows a partial picture — still useful, just not exhaustive.", "info");
+  } catch (error) {
+    $("#diskmap-cells").innerHTML = "";
+    $("#diskmap-empty").textContent = `Could not scan that path: ${error.message}`;
+    $("#diskmap-empty").classList.remove("hidden");
+    toast("Disk map scan failed", error.message, "error", 6000);
+  } finally {
+    $("#diskmap-loading").classList.add("hidden");
+    app.diskmapBusy = false;
+  }
+}
+
+async function diskmapEnter() {
+  if (!app.diskmapKnownPaths) {
+    try { app.diskmapKnownPaths = (await apiGet("/api/storage")).known_paths || {}; } catch (_) { app.diskmapKnownPaths = {}; }
+  }
+  if (app.diskmapData) renderDiskmapCells();
+}
+
 function renderTimeline(events, selector) {
   const list = Array.isArray(events) ? events : [];
   $(selector).innerHTML = list.map((event) => `
@@ -658,6 +781,7 @@ function switchView(name) {
   $$(".nav-button[data-view]").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
   playTone(310, 0.035, 0.012);
   if (name === "systems") { resizeHistoryCanvas(); refreshSystemDetails(); }
+  if (name === "diskmap") diskmapEnter();
   if (name === "projects") refreshProjects();
   if (name === "briefing") refreshBriefing();
   if (name === "archive") refreshArchive();
@@ -740,6 +864,35 @@ function bindEvents() {
   $("#cinema-toggle").addEventListener("click", () => document.documentElement.classList.toggle("cinema"));
   $("#fullscreen-toggle").addEventListener("click", toggleFullscreen);
   $("#refresh-systems").addEventListener("click", refreshSystemDetails);
+  $("#diskmap-quickpicks").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-quickpick]");
+    if (!button) return;
+    const target = (app.diskmapKnownPaths || {})[button.dataset.quickpick];
+    if (target) diskmapLoad(target);
+    else toast("Path unavailable", "Could not resolve that shortcut yet — try again in a moment.", "error");
+  });
+  $("#diskmap-path-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    diskmapLoad($("#diskmap-path-input").value);
+  });
+  $("#diskmap-up").addEventListener("click", () => {
+    if (app.diskmapData?.parent) diskmapLoad(app.diskmapData.parent);
+  });
+  $("#diskmap-breadcrumb").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-diskmap-path]");
+    if (button) diskmapLoad(button.dataset.diskmapPath);
+  });
+  $("#diskmap-cells").addEventListener("click", (event) => {
+    const cell = event.target.closest("[data-diskmap-cell]");
+    if (!cell || cell.dataset.kind !== "folder" || !cell.dataset.path) return;
+    diskmapLoad(cell.dataset.path);
+  });
+  $("#diskmap-cells").addEventListener("mouseover", (event) => {
+    const cell = event.target.closest("[data-diskmap-cell]");
+    if (!cell) return;
+    const suffix = cell.dataset.path ? ` // ${cell.dataset.path}` : "";
+    $("#diskmap-detail").innerHTML = `<b>${escapeHtml(cell.dataset.name)}</b> // ${formatBytes(Number(cell.dataset.bytes))}${escapeHtml(suffix)}`;
+  });
   $("#refresh-briefing").addEventListener("click", refreshBriefing);
   $("#refresh-archive").addEventListener("click", refreshArchive);
   $("#add-project-button").addEventListener("click", () => $("#project-dialog").showModal());
@@ -757,7 +910,7 @@ function bindEvents() {
   $("#brand-core").addEventListener("click", () => { playTone(670, .08, .03); $("#visualizer-stage").classList.add("pulse"); setTimeout(() => $("#visualizer-stage").classList.remove("pulse"), 400); });
   document.addEventListener("keydown", (event) => {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && event.key !== "Escape") return;
-    if (/^[1-7]$/.test(event.key)) switchView(["overview","systems","operations","projects","briefing","archive","settings"][Number(event.key) - 1]);
+    if (/^[1-8]$/.test(event.key)) switchView(["overview","systems","diskmap","operations","projects","briefing","archive","settings"][Number(event.key) - 1]);
     if (event.key.toLowerCase() === "h") document.documentElement.classList.toggle("cinema");
     if (event.key.toLowerCase() === "f") toggleFullscreen();
     if (event.key.toLowerCase() === "b") runBoot();
@@ -874,6 +1027,7 @@ async function initialize() {
   renderTimers(); renderCalendar(); setInterval(tickTimers, 1000);
   resizeCanvas(); window.addEventListener("resize", resizeCanvas); requestAnimationFrame(drawCore); initFps();
   window.addEventListener("resize", () => { if (app.currentView === "systems") resizeHistoryCanvas(); });
+  window.addEventListener("resize", () => { if (app.currentView === "diskmap" && app.diskmapData) renderDiskmapCells(); });
 
   try {
     const session = await apiGet("/api/session");

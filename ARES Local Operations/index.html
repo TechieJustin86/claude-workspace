@@ -52,11 +52,12 @@
       <nav class="rail glass-panel" aria-label="ARES modules">
         <button class="nav-button active" data-view="overview" title="Overview"><span class="nav-icon">◉</span><span>Overview</span><kbd>1</kbd></button>
         <button class="nav-button" data-view="systems" title="Systems"><span class="nav-icon">⌁</span><span>Systems</span><kbd>2</kbd></button>
-        <button class="nav-button" data-view="operations" title="Operations"><span class="nav-icon">⌘</span><span>Operations</span><kbd>3</kbd></button>
-        <button class="nav-button" data-view="projects" title="Projects"><span class="nav-icon">◇</span><span>Projects</span><kbd>4</kbd></button>
-        <button class="nav-button" data-view="briefing" title="Briefing"><span class="nav-icon">☷</span><span>Briefing</span><kbd>5</kbd></button>
-        <button class="nav-button" data-view="archive" title="Archive"><span class="nav-icon">◫</span><span>Archive</span><kbd>6</kbd></button>
-        <button class="nav-button" data-view="settings" title="Settings"><span class="nav-icon">⚙</span><span>Settings</span><kbd>7</kbd></button>
+        <button class="nav-button" data-view="diskmap" title="Disk Map"><span class="nav-icon">▦</span><span>Disk Map</span><kbd>3</kbd></button>
+        <button class="nav-button" data-view="operations" title="Operations"><span class="nav-icon">⌘</span><span>Operations</span><kbd>4</kbd></button>
+        <button class="nav-button" data-view="projects" title="Projects"><span class="nav-icon">◇</span><span>Projects</span><kbd>5</kbd></button>
+        <button class="nav-button" data-view="briefing" title="Briefing"><span class="nav-icon">☷</span><span>Briefing</span><kbd>6</kbd></button>
+        <button class="nav-button" data-view="archive" title="Archive"><span class="nav-icon">◫</span><span>Archive</span><kbd>7</kbd></button>
+        <button class="nav-button" data-view="settings" title="Settings"><span class="nav-icon">⚙</span><span>Settings</span><kbd>8</kbd></button>
         <div class="rail-spacer"></div>
         <button class="nav-button compact" id="cinema-toggle" title="Cinema mode"><span class="nav-icon">▣</span><span>Cinema</span><kbd>H</kbd></button>
         <button class="nav-button compact" id="fullscreen-toggle" title="Fullscreen"><span class="nav-icon">⛶</span><span>Full</span><kbd>F</kbd></button>
@@ -218,6 +219,34 @@
           </div>
         </section>
 
+        <section class="view" data-view-panel="diskmap">
+          <div class="view-header">
+            <div><p class="kicker">DISK MAP</p><h2>See what's actually eating your space.</h2></div>
+            <div class="view-actions"><button class="ghost-button" id="diskmap-up" disabled>Up one level</button></div>
+          </div>
+          <article class="glass-panel diskmap-panel">
+            <div class="diskmap-toolbar">
+              <div class="diskmap-quickpicks" id="diskmap-quickpicks">
+                <button data-quickpick="Desktop">Desktop</button>
+                <button data-quickpick="Documents">Documents</button>
+                <button data-quickpick="Downloads">Downloads</button>
+                <button data-quickpick="ARES">ARES Folder</button>
+              </div>
+              <form id="diskmap-path-form" class="diskmap-path-form">
+                <input id="diskmap-path-input" placeholder="C:\Users\you\... or a drive root like C:\" aria-label="Folder path to scan">
+                <button type="submit" class="primary-button">Scan</button>
+              </form>
+            </div>
+            <div id="diskmap-breadcrumb" class="diskmap-breadcrumb"></div>
+            <div class="diskmap-stage" id="diskmap-stage">
+              <div id="diskmap-cells" class="diskmap-cells"></div>
+              <div id="diskmap-empty" class="diskmap-empty">Pick a folder above, or type an absolute path, to map its contents. Nothing scans until you ask it to.</div>
+              <div id="diskmap-loading" class="diskmap-loading hidden">Scanning&hellip;</div>
+            </div>
+            <div id="diskmap-detail" class="diskmap-detail"></div>
+          </article>
+        </section>
+
         <section class="view" data-view-panel="operations">
           <div class="view-header">
             <div><p class="kicker">LOCAL OPERATIONS</p><h2>Useful buttons. No chaos cannon.</h2></div>
@@ -342,7 +371,7 @@
             <article class="glass-panel shortcuts-panel">
               <div class="panel-label"><span>KEYBOARD</span><b>SHORTCUTS</b></div>
               <div class="shortcut-grid">
-                <span><kbd>1-7</kbd> Switch modules</span>
+                <span><kbd>1-8</kbd> Switch modules</span>
                 <span><kbd>H</kbd> Cinema mode</span>
                 <span><kbd>F</kbd> Fullscreen</span>
                 <span><kbd>B</kbd> Replay boot</span>
