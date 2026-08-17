@@ -601,28 +601,102 @@ async function refreshArchive() {
   } catch (_) {}
 }
 
+function relativeTime(epochSeconds) {
+  if (!epochSeconds) return "unknown";
+  const diffMs = Date.now() - epochSeconds * 1000;
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+function getPinnedProjectIds() {
+  try { return new Set(JSON.parse(localStorage.getItem("ares.pinnedProjects") || "[]")); }
+  catch (_) { return new Set(); }
+}
+
+function togglePinnedProject(id) {
+  const pinned = getPinnedProjectIds();
+  if (pinned.has(id)) pinned.delete(id); else pinned.add(id);
+  localStorage.setItem("ares.pinnedProjects", JSON.stringify([...pinned]));
+}
+
+function projectMatchesSearch(project, query) {
+  if (!query) return true;
+  const haystack = `${project.name} ${project.path} ${project.git?.branch || ""}`.toLowerCase();
+  return haystack.includes(query);
+}
+
+function sortProjects(list, mode) {
+  const sorted = list.slice();
+  if (mode === "name") sorted.sort((a, b) => a.name.localeCompare(b.name));
+  else if (mode === "recent") sorted.sort((a, b) => (b.git?.last_commit_epoch || 0) - (a.git?.last_commit_epoch || 0));
+  else sorted.sort((a, b) => (b.attention?.score || 0) - (a.attention?.score || 0));
+  const pinned = getPinnedProjectIds();
+  sorted.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
+  return sorted;
+}
+
 function renderProjects(projects) {
-  app.projects = Array.isArray(projects) ? projects : [];
+  if (Array.isArray(projects)) app.projects = projects;
+  renderProjectsFiltered();
+  renderBriefingProjects(app.projects);
+}
+
+function renderProjectsFiltered() {
   const host = $("#projects-grid");
   const empty = $("#project-empty");
   host.classList.toggle("hidden", app.projects.length === 0);
   empty.classList.toggle("hidden", app.projects.length > 0);
-  host.innerHTML = app.projects.map((project) => {
+  if (!app.projects.length) { host.innerHTML = ""; return; }
+
+  const query = ($("#project-search")?.value || "").trim().toLowerCase();
+  const sortMode = $("#project-sort")?.value || "attention";
+  const filtered = app.projects.filter((project) => projectMatchesSearch(project, query));
+  const list = sortProjects(filtered, sortMode);
+  const pinned = getPinnedProjectIds();
+
+  if (!list.length) {
+    host.innerHTML = `<div class="compact-row"><b>No projects match "${escapeHtml(query)}"</b><span>--</span></div>`;
+    return;
+  }
+  host.innerHTML = list.map((project) => {
     const git = project.git || {};
+    const attention = project.attention || { level: "info", reasons: [] };
     const commits = Array.isArray(git.recent) ? git.recent : [];
+    const isPinned = pinned.has(project.id);
+    const changeSummary = git.is_git ? `${git.staged || 0} / ${git.unstaged || 0} / ${git.untracked || 0}` : "--";
+    const attentionText = attention.reasons?.length ? attention.reasons.join(", ") : (git.is_git ? "All clear" : "Not a Git repository");
     return `
       <article class="glass-panel project-card">
-        <div class="project-head"><div><h3>${escapeHtml(project.name)}</h3><div class="project-path" title="${escapeHtml(project.path)}">${escapeHtml(project.path)}</div></div><span class="git-badge">${git.is_git ? "GIT" : "FOLDER"}</span></div>
+        <div class="project-head">
+          <div><h3>${escapeHtml(project.name)}</h3><div class="project-path" title="${escapeHtml(project.path)}">${escapeHtml(project.path)}</div></div>
+          <div class="project-head-actions">
+            <button class="pin-button ${isPinned ? "active" : ""}" data-project-pin="${escapeHtml(project.id)}" title="${isPinned ? "Unpin" : "Pin to top"}" aria-label="Pin project">&#9733;</button>
+            <span class="git-badge">${git.is_git ? "GIT" : "FOLDER"}</span>
+          </div>
+        </div>
+        <div class="attention-chip ${attention.level}"><i></i><span>${escapeHtml(attentionText)}</span></div>
         <div class="project-status-grid">
           <div><span>BRANCH</span><b>${escapeHtml(git.branch || "--")}</b></div>
-          <div><span>MODIFIED</span><b>${escapeHtml(git.dirty ?? "--")}</b></div>
+          <div><span>CHANGES</span><b title="staged / unstaged / untracked">${changeSummary}</b></div>
           <div><span>SYNC</span><b>${git.is_git ? `+${git.ahead || 0}/-${git.behind || 0}` : "--"}</b></div>
         </div>
+        <div class="project-meta-row">${git.is_git ? `Last commit ${relativeTime(git.last_commit_epoch)}` : "&nbsp;"}</div>
         <div class="commit-list">${commits.map((commit) => `<div class="commit-row"><code>${escapeHtml(commit.hash)}</code><span title="${escapeHtml(commit.subject)}">${escapeHtml(commit.subject)}</span></div>`).join("") || `<div class="commit-row"><code>--</code><span>${git.is_git ? "No commit history returned" : "Not a Git repository"}</span></div>`}</div>
-        <div class="project-actions"><button class="primary-button" data-project-open="${escapeHtml(project.id)}">Open folder</button><button class="danger-button" data-project-remove="${escapeHtml(project.id)}">Remove</button></div>
+        <div class="project-actions">
+          <button class="primary-button" data-project-open="${escapeHtml(project.id)}">Open</button>
+          <button class="ghost-button" data-project-terminal="${escapeHtml(project.id)}">Terminal</button>
+          <button class="danger-button" data-project-remove="${escapeHtml(project.id)}">Remove</button>
+        </div>
       </article>`;
   }).join("");
-  renderBriefingProjects(app.projects);
 }
 
 async function refreshProjects() {
@@ -630,6 +704,13 @@ async function refreshProjects() {
     const data = await apiGet("/api/projects");
     renderProjects(data.projects);
   } catch (error) { toast("Project telemetry failed", error.message, "error"); }
+}
+
+async function openProjectTerminal(id) {
+  try {
+    const data = await apiPost("/api/project/terminal", { id });
+    toast("Terminal opened", data.message || "Opened.", "success");
+  } catch (error) { toast("Could not open terminal", error.message, "error"); }
 }
 
 async function addProject() {
@@ -844,6 +925,10 @@ function bindEvents() {
     if (projectOpen) openProject(projectOpen.dataset.projectOpen);
     const projectRemove = event.target.closest("[data-project-remove]");
     if (projectRemove) removeProject(projectRemove.dataset.projectRemove);
+    const projectTerminal = event.target.closest("[data-project-terminal]");
+    if (projectTerminal) openProjectTerminal(projectTerminal.dataset.projectTerminal);
+    const projectPin = event.target.closest("[data-project-pin]");
+    if (projectPin) { togglePinnedProject(projectPin.dataset.projectPin); renderProjectsFiltered(); }
     const timerRemove = event.target.closest("[data-timer-remove]");
     if (timerRemove) {
       app.timers = app.timers.filter((timer) => timer.id !== timerRemove.dataset.timerRemove);
@@ -897,6 +982,8 @@ function bindEvents() {
   $("#refresh-archive").addEventListener("click", refreshArchive);
   $("#add-project-button").addEventListener("click", () => $("#project-dialog").showModal());
   $("#add-project-empty").addEventListener("click", () => $("#project-dialog").showModal());
+  $("#project-search").addEventListener("input", renderProjectsFiltered);
+  $("#project-sort").addEventListener("change", renderProjectsFiltered);
   bindProjectDialog();
   $("#timer-form").addEventListener("submit", startTimer);
   $("#ics-input").addEventListener("change", (event) => event.target.files?.[0] && importIcs(event.target.files[0]));

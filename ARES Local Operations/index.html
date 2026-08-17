@@ -274,6 +274,14 @@
             <div><p class="kicker">PROJECT COMMAND</p><h2>Your local work, with Git telemetry.</h2></div>
             <div class="view-actions"><button class="primary-button" id="add-project-button">+ Register project</button></div>
           </div>
+          <div class="projects-toolbar">
+            <input id="project-search" type="search" placeholder="Search by name, path, or branch..." aria-label="Search projects">
+            <select id="project-sort" aria-label="Sort projects">
+              <option value="attention">Needs attention first</option>
+              <option value="name">Name</option>
+              <option value="recent">Last commit</option>
+            </select>
+          </div>
           <div id="projects-grid" class="projects-grid"></div>
           <article class="glass-panel project-empty" id="project-empty">
             <div class="empty-glyph">◇</div>

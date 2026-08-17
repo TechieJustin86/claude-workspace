@@ -1,3 +1,9 @@
+# v6.5.0 Project Command v2
+
+- Each project card now shows a "needs attention" chip driven by a real heuristic (uncommitted changes, unpushed/behind commits, staleness), replacing the single lump "MODIFIED" count with a proper staged/unstaged/untracked split and a human "last commit Nd ago."
+- Added search (name/path/branch) and sort (needs attention / name / last commit) for the Projects view, plus pinning (stored in the browser, pinned projects always sort to the top).
+- Added a per-project "Terminal" button that opens a shell rooted at that project's folder, reusing the same safe subprocess pattern as the existing ARES Terminal action.
+
 # v6.4.0 Disk Map
 
 - Added a WinDirStat-style Disk Map view: pick any local folder (quick-picks for Desktop/Documents/Downloads/ARES, or type an absolute path) and see a true squarified treemap of its contents.

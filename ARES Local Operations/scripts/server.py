@@ -976,9 +976,13 @@ def _git_project_status_uncached(path: Path) -> dict[str, Any]:
         "is_git": False,
         "branch": None,
         "dirty": 0,
+        "staged": 0,
+        "unstaged": 0,
+        "untracked": 0,
         "ahead": 0,
         "behind": 0,
         "recent": [],
+        "last_commit_epoch": None,
         "error": None,
     }
     if not git_available():
@@ -1001,6 +1005,21 @@ def _git_project_status_uncached(path: Path) -> dict[str, Any]:
             ["git", "-C", str(path), "status", "--porcelain=v1", "--branch"],
             capture_output=True, text=True, timeout=3, check=False
         ).stdout.splitlines()
+        staged = unstaged = untracked = 0
+        for line in status:
+            if not line or line.startswith("##"):
+                continue
+            index_status, worktree_status = line[0], line[1] if len(line) > 1 else " "
+            if index_status == "?" and worktree_status == "?":
+                untracked += 1
+                continue
+            if index_status != " ":
+                staged += 1
+            if worktree_status != " ":
+                unstaged += 1
+        result["staged"] = staged
+        result["unstaged"] = unstaged
+        result["untracked"] = untracked
         result["dirty"] = sum(1 for line in status if line and not line.startswith("##"))
         if status and status[0].startswith("##"):
             header = status[0]
@@ -1015,16 +1034,52 @@ def _git_project_status_uncached(path: Path) -> dict[str, Any]:
                 except (ValueError, IndexError):
                     pass
         log = subprocess.run(
-            ["git", "-C", str(path), "log", "-4", "--pretty=format:%h%x09%ad%x09%s", "--date=short"],
+            ["git", "-C", str(path), "log", "-4", "--pretty=format:%h%x09%ad%x09%at%x09%s", "--date=short"],
             capture_output=True, text=True, timeout=3, check=False
         ).stdout
-        for line in log.splitlines():
-            parts = line.split("\t", 2)
-            if len(parts) == 3:
-                result["recent"].append({"hash": parts[0], "date": parts[1], "subject": parts[2]})
+        for index, line in enumerate(log.splitlines()):
+            parts = line.split("\t", 3)
+            if len(parts) == 4:
+                result["recent"].append({"hash": parts[0], "date": parts[1], "subject": parts[3]})
+                if index == 0:
+                    try:
+                        result["last_commit_epoch"] = float(parts[2])
+                    except ValueError:
+                        pass
     except (OSError, subprocess.SubprocessError) as exc:
         result["error"] = str(exc)
     return result
+
+
+STALE_PROJECT_DAYS = 30
+
+
+def project_attention(git: dict[str, Any]) -> dict[str, Any]:
+    if not git.get("is_git"):
+        return {"score": 0, "level": "info", "reasons": [], "age_days": None}
+    score = 0
+    reasons: list[str] = []
+    dirty_total = int(git.get("staged") or 0) + int(git.get("unstaged") or 0) + int(git.get("untracked") or 0)
+    if dirty_total > 0:
+        score += min(dirty_total, 20)
+        reasons.append(f"{dirty_total} uncommitted change{'s' if dirty_total != 1 else ''}")
+    ahead = int(git.get("ahead") or 0)
+    if ahead > 0:
+        score += 6
+        reasons.append(f"{ahead} unpushed commit{'s' if ahead != 1 else ''}")
+    behind = int(git.get("behind") or 0)
+    if behind > 0:
+        score += 6
+        reasons.append(f"{behind} commit{'s' if behind != 1 else ''} behind")
+    last_commit = git.get("last_commit_epoch")
+    age_days = None
+    if isinstance(last_commit, (int, float)):
+        age_days = max(0.0, (time.time() - last_commit) / 86400.0)
+        if age_days > STALE_PROJECT_DAYS:
+            score += 10
+            reasons.append(f"no commits in {int(age_days)} days")
+    level = "critical" if score >= 25 else "warn" if score >= 8 else "ok"
+    return {"score": score, "level": level, "reasons": reasons, "age_days": round(age_days, 1) if age_days is not None else None}
 
 
 def project_list() -> list[dict[str, Any]]:
@@ -1042,6 +1097,7 @@ def project_list() -> list[dict[str, Any]]:
             "exists": path.exists() and path.is_dir(),
         }
         item["git"] = git_project_status(path) if item["exists"] else {"is_git": False, "error": "path not found"}
+        item["attention"] = project_attention(item["git"])
         items.append(item)
     return items
 
@@ -1118,28 +1174,46 @@ def action_task_manager() -> dict[str, Any]:
     raise RuntimeError("No supported system monitor was found.")
 
 
-def action_terminal() -> dict[str, Any]:
+def open_terminal_at(target: Path) -> dict[str, Any]:
     system = platform.system()
     if system == "Windows":
-        safe_root = str(ROOT).replace("'", "''")
+        safe_target = str(target).replace("'", "''")
         subprocess.Popen(
-            ["powershell.exe", "-NoExit", "-Command", f"Set-Location -LiteralPath '{safe_root}'"],
+            ["powershell.exe", "-NoExit", "-Command", f"Set-Location -LiteralPath '{safe_target}'"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
-        return {"ok": True, "message": "PowerShell opened at the ARES directory."}
+        return {"ok": True, "message": f"PowerShell opened at {target}."}
     if system == "Darwin":
-        script = f'tell application "Terminal" to do script "cd {str(ROOT)!r}"'
+        script = f'tell application "Terminal" to do script "cd {str(target)!r}"'
         subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return {"ok": True, "message": "Terminal opened at the ARES directory."}
+        return {"ok": True, "message": f"Terminal opened at {target}."}
     for candidate, args in (
-        ("gnome-terminal", ["gnome-terminal", "--working-directory", str(ROOT)]),
-        ("konsole", ["konsole", "--workdir", str(ROOT)]),
+        ("gnome-terminal", ["gnome-terminal", "--working-directory", str(target)]),
+        ("konsole", ["konsole", "--workdir", str(target)]),
         ("xterm", ["xterm"]),
     ):
         if shutil.which(candidate):
-            subprocess.Popen(args, cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(args, cwd=str(target), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return {"ok": True, "message": f"{candidate} opened."}
     raise RuntimeError("No supported terminal application was found.")
+
+
+def action_terminal() -> dict[str, Any]:
+    return open_terminal_at(ROOT)
+
+
+def open_project_terminal(project_id: str) -> dict[str, Any]:
+    state = load_state()
+    for project in state.get("projects", []):
+        if str(project.get("id")) == project_id:
+            path = Path(str(project.get("path", ""))).expanduser().resolve()
+            if not path.exists() or not path.is_dir():
+                raise FileNotFoundError(f"Project path no longer exists: {path}")
+            result = open_terminal_at(path)
+            name = str(project.get("name", path.name))
+            log_event("project", f"Opened terminal for project: {name}", {"path": str(path)})
+            return result
+    raise KeyError("Unknown project.")
 
 
 def action_backup() -> dict[str, Any]:
@@ -1272,7 +1346,7 @@ def service_status() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError):
             docker = {"available": True, "running": False}
     return {
-        "ares": {"available": True, "version": "6.4.0"},
+        "ares": {"available": True, "version": "6.5.0"},
         "git": {"available": git_available()},
         "docker": docker,
         "local_only": True,
@@ -1321,7 +1395,7 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
 
 
 class AresHandler(SimpleHTTPRequestHandler):
-    server_version = "ARES-LOCAL/6.4"
+    server_version = "ARES-LOCAL/6.5"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -1361,7 +1435,7 @@ class AresHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         try:
             if path == "/api/session":
-                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.4.0"})
+                self.send_json({"token": SESSION_TOKEN, "local_only": True, "version": "6.5.0"})
                 return
             if path == "/api/system":
                 self.send_json(SAMPLER.snapshot())
@@ -1455,6 +1529,9 @@ class AresHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/project/open":
                 self.send_json(open_registered_project(str(payload.get("id", ""))))
+                return
+            if path == "/api/project/terminal":
+                self.send_json(open_project_terminal(str(payload.get("id", ""))))
                 return
             self.send_json({"error": "Unknown endpoint."}, HTTPStatus.NOT_FOUND)
         except PermissionError as exc:
