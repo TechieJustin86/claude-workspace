@@ -1,3 +1,7 @@
+# v6.6.2
+
+- Fixed the Briefing page's first row (Priority Signals/Timers/Calendar) rendering with a large block of empty space below its content. The grid rows now size to their own content instead of being forced into equal thirds of a fixed total height, and the news panel's headline list is now height-bounded with internal scrolling instead of growing unbounded and stretching its row-mate.
+
 # v6.6.1
 
 - News feeds on Briefing now render as separate boxes per feed (with each feed's own headline count) instead of one flattened, interleaved list.
